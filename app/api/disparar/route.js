@@ -5,6 +5,7 @@ import {
   registrarOfertaEnviada,
   diasSemComprar,
   origemDoCliente,
+  marcarDisparoIniciado,
 } from '../../../lib/supabase';
 import { enviarMidia, enviarTexto, enviarAudio, verificarNumeroWhatsapp } from '../../../lib/evolution';
 import { gerarMensagemRecompra } from '../../../lib/openai';
@@ -58,6 +59,7 @@ export async function POST(request) {
       cupom,
     });
 
+    await marcarDisparoIniciado(clienteId);
     let audioEnviado = false;
     const audioBase64 = await gerarAudioBase64(textoAudio);
     if (audioBase64) {

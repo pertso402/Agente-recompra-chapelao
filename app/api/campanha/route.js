@@ -11,6 +11,7 @@ import {
   buscarContextoDoDia,
   removerCupom,
   chipDoCliente,
+  marcarDisparoIniciado,
 } from '../../../lib/supabase';
 import { enviarMidia, enviarTexto, verificarNumeroWhatsapp } from '../../../lib/evolution';
 import { gerarMensagemPrimeiraCompra } from '../../../lib/openai';
@@ -176,6 +177,7 @@ async function executar(request) {
       }
 
       const convite = montarConvite(lead.nome);
+      await marcarDisparoIniciado(lead.id);
       const envioConvite = await enviarTexto(lead.telefone, convite, chip.origem);
 
       // Mesmo id que /api/status-mensagens usa pra ler o ACK. Sem guardá-lo, o
@@ -274,6 +276,7 @@ async function executar(request) {
       // mandava áudio antes da mídia, mas o áudio não mudou resultado nenhum e
       // custava crédito de ElevenLabs a cada disparo — agora o texto carrega
       // sozinho o que a fala carregava.
+      await marcarDisparoIniciado(lead.id);
       envio = await enviarMidia(lead.telefone, {
         url: midia.video_url,
         tipo: midia.tipo,

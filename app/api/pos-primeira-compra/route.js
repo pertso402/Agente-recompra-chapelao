@@ -5,6 +5,7 @@ import {
   removerCupom,
   registrarOfertaEnviada,
   chipDoCliente,
+  marcarDisparoIniciado,
 } from '../../../lib/supabase';
 import { enviarTexto, verificarNumeroWhatsapp } from '../../../lib/evolution';
 import { montarMensagemPosCompra, diasDeValidade, horaSaoPaulo } from '../../../lib/pos-compra';
@@ -87,6 +88,7 @@ async function executar(request) {
     // O que compensa a abertura menor aqui é a personalização: esta mensagem cita
     // o nome e o prato que a pessoa realmente comeu, coisa que o disparo genérico
     // da campanha não tinha.
+    await marcarDisparoIniciado(lead.id);
     await enviarTexto(lead.telefone, mensagem, chip.origem);
 
     const oferta = await registrarOfertaEnviada({

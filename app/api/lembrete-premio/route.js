@@ -4,6 +4,7 @@ import {
   devolverLembretePremio,
   buscarVideoParaLembrete,
   chipDoCliente,
+  marcarDisparoIniciado,
 } from '../../../lib/supabase';
 import { enviarMidia } from '../../../lib/evolution';
 import { montarLembrete } from '../../../lib/lembrete';
@@ -72,6 +73,7 @@ async function executar(request) {
       return Response.json({ disparou: false, motivo: 'todos_ja_reivindicados' });
     }
 
+    await marcarDisparoIniciado(lead.cliente_id);
     await enviarMidia(lead.telefone, {
       url: video.video_url,
       tipo: video.tipo,
