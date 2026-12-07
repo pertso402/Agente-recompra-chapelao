@@ -10,6 +10,7 @@ import {
   buscarModoCampanha,
   buscarContextoDoDia,
   removerCupom,
+  chipDoCliente,
 } from '../../../lib/supabase';
 import { enviarMidia, enviarTexto, verificarNumeroWhatsapp } from '../../../lib/evolution';
 import { gerarMensagemPrimeiraCompra } from '../../../lib/openai';
@@ -104,12 +105,33 @@ async function executar(request) {
 
     // Percorre candidatos até achar um WhatsApp válido. Números mortos são
     // marcados e saem da fila, em vez de bloquear a campanha repetidamente.
+    //
+    // Cada cliente tem um chip FIXO: a oferta sai sempre do mesmo número, nunca
+    // de outro. Se o chip dele estiver fora do ar, ele é pulado neste tick.
     let lead = null;
+    let chip = null;
     const invalidos = [];
+    const chipForaDoAr = [];
     for (const candidato of candidatos) {
-      const check = await verificarNumeroWhatsapp(candidato.telefone);
+      const doCliente = await chipDoCliente(candidato.id);
+      if (!doCliente) {
+        return Response.json({
+          disparou: false,
+          motivo: 'nenhum_chip_de_campanha_conectado',
+          aviso: 'Nenhum chip com campanha=true está conectado (cw_instances).',
+          enviadosHoje,
+          relogio,
+        });
+      }
+      if (!doCliente.disponivel) {
+        chipForaDoAr.push(doCliente.instancia);
+        continue;
+      }
+      const origem = { instancia: doCliente.instancia };
+      const check = await verificarNumeroWhatsapp(candidato.telefone, origem);
       if (check.existe) {
         lead = { ...candidato, telefone: check.numero };
+        chip = { ...doCliente, origem };
         break;
       }
       await marcarWhatsappInvalido(candidato.id);
@@ -119,8 +141,9 @@ async function executar(request) {
     if (!lead) {
       return Response.json({
         disparou: false,
-        motivo: 'nenhum_numero_valido_no_lote',
+        motivo: chipForaDoAr.length ? 'chips_dos_candidatos_fora_do_ar' : 'nenhum_numero_valido_no_lote',
         numerosInvalidos: invalidos,
+        chipsForaDoAr: [...new Set(chipForaDoAr)],
         enviadosHoje,
         relogio,
       });
@@ -153,7 +176,7 @@ async function executar(request) {
       }
 
       const convite = montarConvite(lead.nome);
-      const envioConvite = await enviarTexto(lead.telefone, convite);
+      const envioConvite = await enviarTexto(lead.telefone, convite, chip.origem);
 
       // Mesmo id que /api/status-mensagens usa pra ler o ACK. Sem guardá-lo, o
       // convite sairia de fora da medição de entrega/leitura — que é o primeiro
@@ -168,6 +191,7 @@ async function executar(request) {
         mensagemCta: convite,
         etapaSequencia: etapa,
         whatsappMessageId: waIdConvite,
+        instanciaId: chip.id,
       });
 
       return Response.json({
@@ -176,6 +200,7 @@ async function executar(request) {
         motivo: decisao.motivo,
         relogio,
         lead: { nome: lead.nome, telefone: lead.telefone, etapa },
+        chip: chip.instancia,
         aguardando: 'resposta_do_lead',
         enviadosHoje: enviadosHoje + 1,
         meta: META_DIARIA,
@@ -253,7 +278,7 @@ async function executar(request) {
         url: midia.video_url,
         tipo: midia.tipo,
         legenda: mensagem,
-      });
+      }, chip.origem);
     } catch (err) {
       // A limpeza não pode substituir o erro original: se ela própria falhar
       // (o cupom pode estar referenciado por roleta_resgates, por exemplo), o
@@ -283,6 +308,7 @@ async function executar(request) {
       mensagemCta: mensagem,
       etapaSequencia: etapa,
       whatsappMessageId,
+      instanciaId: chip.id,
     });
 
     return Response.json({
@@ -290,6 +316,7 @@ async function executar(request) {
       motivo: decisao.motivo,
       relogio,
       lead: { nome: lead.nome, telefone: lead.telefone, segmento, etapa },
+      chip: chip.instancia,
       cupom: cupom.codigo,
       // Sem isso não dá pra saber, olhando o log, se a copy usou o contexto do
       // dia ou se ele estava vencido/vazio e a mensagem saiu genérica.

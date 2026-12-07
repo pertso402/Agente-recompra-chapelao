@@ -4,6 +4,7 @@ import {
   criarCupom,
   registrarOfertaEnviada,
   diasSemComprar,
+  origemDoCliente,
 } from '../../../lib/supabase';
 import { enviarMidia, enviarTexto, enviarAudio, verificarNumeroWhatsapp } from '../../../lib/evolution';
 import { gerarMensagemRecompra } from '../../../lib/openai';
@@ -29,7 +30,16 @@ export async function POST(request) {
     // Valida o WhatsApp antes de criar cupom e gastar OpenAI/ElevenLabs —
     // número inativo deixaria cupom órfão no banco e a oferta contabilizada
     // como enviada sem nunca ter chegado no cliente.
-    const check = await verificarNumeroWhatsapp(cliente.telefone);
+    // Chip fixo do cliente: o disparo manual sai do mesmo número das ofertas
+    // automáticas, pra pessoa nunca receber de dois números.
+    let chipOrigem;
+    try {
+      chipOrigem = await origemDoCliente(clienteId);
+    } catch (err) {
+      return Response.json({ error: err.message }, { status: 409 });
+    }
+    const { chip, origem } = chipOrigem;
+    const check = await verificarNumeroWhatsapp(cliente.telefone, origem);
     if (!check.existe) {
       return Response.json(
         { error: `O WhatsApp ${check.numero || cliente.telefone} não está ativo. Confira o cadastro do cliente.` },
@@ -51,7 +61,7 @@ export async function POST(request) {
     let audioEnviado = false;
     const audioBase64 = await gerarAudioBase64(textoAudio);
     if (audioBase64) {
-      await enviarAudio(cliente.telefone, audioBase64);
+      await enviarAudio(cliente.telefone, audioBase64, origem);
       audioEnviado = true;
     }
 
@@ -61,9 +71,9 @@ export async function POST(request) {
         url: midiaUrl,
         tipo: ultimo.produtoDestaque?.video_url ? 'video' : 'image',
         legenda: textoCta,
-      });
+      }, origem);
     } else {
-      await enviarTexto(cliente.telefone, textoCta);
+      await enviarTexto(cliente.telefone, textoCta, origem);
     }
 
     const oferta = await registrarOfertaEnviada({
@@ -76,6 +86,7 @@ export async function POST(request) {
       mensagemVideo: midiaUrl,
       mensagemAudio: audioEnviado ? textoAudio : null,
       mensagemCta: textoCta,
+      instanciaId: chip.id,
     });
 
     return Response.json({ sucesso: true, oferta, cupom, mensagemCta: textoCta, mensagemAudio: textoAudio });

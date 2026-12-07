@@ -3,6 +3,7 @@ import {
   reivindicarLembretePremio,
   devolverLembretePremio,
   buscarVideoParaLembrete,
+  chipDoCliente,
 } from '../../../lib/supabase';
 import { enviarMidia } from '../../../lib/evolution';
 import { montarLembrete } from '../../../lib/lembrete';
@@ -53,10 +54,16 @@ async function executar(request) {
 
     // Reivindica ANTES de enviar: perder a corrida significa que outro tick já
     // pegou essa pessoa, e dois lembretes do mesmo prêmio é pior que nenhum.
+    // Só quem tem o chip fixo no ar entra: o lembrete sai do mesmo número das
+    // outras mensagens dele, nunca de outro.
     let lead = null;
+    let origem = null;
     for (const candidato of candidatos) {
+      const doCliente = candidato.cliente_id ? await chipDoCliente(candidato.cliente_id) : null;
+      if (!doCliente?.disponivel) continue;
       if (await reivindicarLembretePremio(candidato.resgate_id)) {
         lead = candidato;
+        origem = { instancia: doCliente.instancia };
         reivindicado = candidato.resgate_id;
         break;
       }
@@ -69,7 +76,7 @@ async function executar(request) {
       url: video.video_url,
       tipo: video.tipo,
       legenda: montarLembrete(lead),
-    });
+    }, origem);
 
     return Response.json({
       disparou: true,

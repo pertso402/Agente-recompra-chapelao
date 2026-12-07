@@ -4,6 +4,7 @@ import {
   criarCupom,
   removerCupom,
   registrarOfertaEnviada,
+  chipDoCliente,
 } from '../../../lib/supabase';
 import { enviarTexto, verificarNumeroWhatsapp } from '../../../lib/evolution';
 import { montarMensagemPosCompra, diasDeValidade, horaSaoPaulo } from '../../../lib/pos-compra';
@@ -51,10 +52,15 @@ async function executar(request) {
 
     // Um por chamada, igual à campanha: o ritmo vem da frequência do cron, e
     // não de lote — mandar 27 mensagens de uma vez é o padrão que dá ban.
+    // Chip fixo do cliente: a mensagem sai sempre do mesmo número dele.
     let lead = null;
+    let chip = null;
     for (const candidato of candidatos) {
-      const check = await verificarNumeroWhatsapp(candidato.telefone);
-      if (check.existe) { lead = { ...candidato, telefone: check.numero }; break; }
+      const doCliente = await chipDoCliente(candidato.id);
+      if (!doCliente?.disponivel) continue;
+      const origem = { instancia: doCliente.instancia };
+      const check = await verificarNumeroWhatsapp(candidato.telefone, origem);
+      if (check.existe) { lead = { ...candidato, telefone: check.numero }; chip = { ...doCliente, origem }; break; }
     }
     if (!lead) {
       return Response.json({ disparou: false, motivo: 'nenhum_numero_valido_no_lote' });
@@ -81,7 +87,7 @@ async function executar(request) {
     // O que compensa a abertura menor aqui é a personalização: esta mensagem cita
     // o nome e o prato que a pessoa realmente comeu, coisa que o disparo genérico
     // da campanha não tinha.
-    await enviarTexto(lead.telefone, mensagem);
+    await enviarTexto(lead.telefone, mensagem, chip.origem);
 
     const oferta = await registrarOfertaEnviada({
       clienteId: lead.id,
@@ -91,6 +97,7 @@ async function executar(request) {
       cupomId: cupom.id,
       cupomCodigo: cupom.codigo,
       mensagemCta: mensagem,
+      instanciaId: chip.id,
     });
 
     return Response.json({

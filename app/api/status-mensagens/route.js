@@ -44,7 +44,9 @@ async function executar(request) {
 
     for (const oferta of pendentes) {
       try {
-        const resultado = await consultarStatusMensagem(oferta.whatsapp_message_id);
+        // Pergunta ao chip que ENVIOU: outro chip não conhece a mensagem.
+        const origem = oferta.chip?.provider_name ? { instancia: oferta.chip.provider_name } : 'recompra';
+        const resultado = await consultarStatusMensagem(oferta.whatsapp_message_id, origem);
 
         if (!resultado) {
           // A Evolution ainda não registrou ACK nenhum. Marca a checagem pra
